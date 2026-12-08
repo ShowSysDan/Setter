@@ -239,3 +239,25 @@ p.help { margin: 8px 0 0; }
 @media (max-width: 520px) {
   .ref-table td:first-child { white-space: normal; }
 }
+
+/* ---- family sign-in ---------------------------------------------------- */
+.who { display: flex; align-items: center; gap: 8px; margin: 0; }
+.who-name { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22vw; }
+.signin-page { min-height: 100vh; display: flex; flex-direction: column; }
+.signin { flex: 1; display: flex; align-items: center; justify-content: center; padding: 18px; }
+.signin-card {
+  width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 8px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px;
+}
+.signin-card .brand { font-size: 22px; }
+.signin-sub { color: var(--muted); margin-bottom: 8px; }
+.signin-card input[type="text"], .signin-card input[type="password"] { width: 100%; min-height: 44px; font-size: 16px; }
+.signin-card input[type="password"] {
+  font: inherit; color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 7px 9px;
+}
+.signin-card .btn { margin-top: 10px; min-height: 48px; }
+.signin-error { background: var(--pgm-deep); color: #fff; border-radius: var(--radius); padding: 8px 10px; }
+.signin-actions { display: flex; gap: 8px; margin-top: 10px; }
+.signin-actions form { margin: 0; }
+@media (max-width: 640px) { .who-name { display: none; } }

@@ -14,7 +14,7 @@ import os
 
 from flask import Flask, request
 
-from . import security
+from . import family_auth, security
 from .__version__ import __version__
 from .services.audit_log import AuditLog
 from .services.controller import Controller
@@ -47,7 +47,8 @@ def create_app(config_object=None, autostart: bool | None = None) -> Flask:
     app.register_blueprint(main_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(external_bp)
-    security_warnings = security.init_app(app)
+    signin_warnings = family_auth.init_app(app, audit)
+    security_warnings = signin_warnings + security.init_app(app)
 
     @app.context_processor
     def inject_globals():

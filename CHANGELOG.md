@@ -1,6 +1,28 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-08
+
+Family sign-in:
+
+- The web panel and `/api/` can use the family's shared sign-in: the same
+  accounts as 321Theater, Leash, QSYSRadio, Spot and the other apps, with
+  sessions in the shared `app_sessions` table, so signing in to any of them on
+  the host signs you in here and signing out anywhere signs you out everywhere.
+  On when `AUTH_DB_SCHEMA` and `DATABASE_URL` are set; replaces
+  `PANEL_PASSWORD`. Admins get Settings, RAW and the syslog test; read-only
+  accounts can watch but not send commands. `/healthz`, `/api/v1/` and UDP are
+  unchanged. Fails closed (503) when the database can't be reached.
+- Sign-in, sign-out, failures, refusals and "unavailable" go to the audit log
+  and syslog (`via=signin`); passwords are never logged.
+- Updates are now `git pull` + `sudo systemctl restart setter`: on start-up
+  Setter appends missing keys to `.env` (or, where the pre-0.2.0 unit makes
+  `.env` read-only, to `instance/signin.env`, which it also reads) and installs
+  a missing PostgreSQL driver into `instance/pydeps` in the background.
+- `install.sh` moves keys from `instance/signin.env` into `.env`, makes `.env`
+  writable to the service (`ReadWritePaths`), and gives it to the service user.
+- `psycopg2-binary==2.9.10` added to `requirements.txt`.
+
+Also in this release:
 
 - Default web panel port is now 5110 (was 5000) for `run.py` and `install.sh`.
 
