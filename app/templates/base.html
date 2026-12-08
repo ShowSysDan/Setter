@@ -12,12 +12,20 @@
     <nav class="topnav">
       <a href="{{ url_for('main.index') }}" {% if current_path == '/' %}aria-current="page"{% endif %}>Switcher</a>
       <a href="{{ url_for('main.reference') }}" {% if current_path.startswith('/reference') %}aria-current="page"{% endif %}>API</a>
+      {% if not signin_on or (signed_in_user and signed_in_user.is_admin) %}
       <a href="{{ url_for('main.settings') }}" {% if current_path.startswith('/settings') %}aria-current="page"{% endif %}>Settings</a>
+      {% endif %}
     </nav>
     <div class="conn" id="conn" data-state="{{ status.connection.state }}">
       <span class="conn-dot"></span>
       <span class="conn-text">{{ status.connection.product or status.connection.host }}</span>
     </div>
+    {% if signed_in_user %}
+    <form class="who" method="post" action="{{ url_for('signin.logout') }}">
+      <span class="who-name">{{ signed_in_user.name }}{% if not signed_in_user.can_operate %} (read-only){% endif %}</span>
+      <button type="submit" class="btn small">Sign out</button>
+    </form>
+    {% endif %}
   </header>
 
   <main class="page">

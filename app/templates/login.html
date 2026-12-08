@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in — Setter</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="signin-page">
+  <main class="signin">
+    <form class="signin-card" method="post" action="{{ url_for('signin.login') }}">
+      <div class="brand">Setter</div>
+      <div class="signin-sub">ATEM switcher control</div>
+      {% if error %}<div class="signin-error" role="alert">{{ error }}</div>{% endif %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <label for="username">Username</label>
+      <input id="username" name="username" type="text" value="{{ username }}" autocomplete="username" autofocus required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit" class="btn primary">Sign in</button>
+      <p class="help">Same account as 321Theater and the other apps.</p>
+    </form>
+  </main>
+  <footer class="foot">Setter {{ version }}</footer>
+</body>
+</html>

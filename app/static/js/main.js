@@ -23,6 +23,10 @@ const Setter = (() => {
       init.body = JSON.stringify(opts.body);
     }
     const res = await fetch(path, init);
+    if (res.status === 401 && !res.headers.get('WWW-Authenticate')) {          // family sign-in: session ended (signed out elsewhere, expired)
+      window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname);
+      throw new Error('sign in required');
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok && !data.replies && !data.error) throw new Error(res.statusText || 'request failed');
     return data;

@@ -34,7 +34,8 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/home/setter/Setter/instance
+# instance/ for settings.json; .env so start-up can add new keys after a git pull
+ReadWritePaths=/home/setter/Setter/instance /home/setter/Setter/.env
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectKernelLogs=true

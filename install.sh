@@ -7,8 +7,10 @@
 #
 #   cd ~/Setter && sudo bash install.sh
 #
-# Safe to re-run after a git pull: it updates requirements and restarts the
-# service. Options, as environment variables:
+# Safe to re-run. Updates are normally just `git pull` and
+# `sudo systemctl restart setter`: on start-up Setter adds new .env keys and
+# installs a missing package itself. Re-running this also refreshes the
+# pinned requirements and the systemd unit. Options, as environment variables:
 #
 #   PORT=8080  sudo bash install.sh      HTTP port (default 5110)
 #   HOST=10.1.1.5 sudo bash install.sh   bind the web panel to one interface (default 0.0.0.0)
@@ -59,7 +61,36 @@ if [ ! -f "$APP_DIR/.env" ]; then
   sudo -u "$APP_USER" sed -i "s/^SECRET_KEY=change-me$/SECRET_KEY=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')/" "$APP_DIR/.env"
   echo "Created $APP_DIR/.env from .env.example with a random SECRET_KEY"
 fi
-# .env may hold API_KEY / PANEL_PASSWORD; settings.json is written by the service
+# Family sign-in keys. The service adds missing keys on start-up, but older
+# units made .env read-only to it, so it may have put them in
+# instance/signin.env: move any found there (with their values) into .env,
+# then add whichever are still missing with their defaults.
+add_env_key() {   # key, default ("" = empty value, "#" = commented out), comment
+  local key="$1" default="$2" comment="$3" line=""
+  grep -qE "^[[:space:]]*#?[[:space:]]*$key[[:space:]]*=" "$APP_DIR/.env" && return 0
+  if [ -f "$APP_DIR/instance/signin.env" ]; then
+    line="$(grep -E "^[[:space:]]*$key[[:space:]]*=" "$APP_DIR/instance/signin.env" | tail -n 1 || true)"
+  fi
+  if [ -z "$line" ]; then
+    if [ "$default" = "#" ]; then line="# $key="; else line="$key=$default"; fi
+  fi
+  if ! grep -qF -- "---- family sign-in" "$APP_DIR/.env"; then
+    printf '\n# ---- family sign-in (added by Setter on start-up) ----\n' >> "$APP_DIR/.env"
+  fi
+  printf '%s\n%s\n' "$comment" "$line" >> "$APP_DIR/.env"
+  echo "Added $key to .env"
+}
+add_env_key AUTH_DB_SCHEMA shared "# Family sign-in (same accounts as 321Theater and the other apps): schema with users and app_sessions"
+add_env_key DATABASE_URL "" "# Family sign-in: PostgreSQL URL, e.g. postgresql://user:password@dbhost:5432/family  (sign-in turns on once this is filled in)"
+add_env_key SESSION_COOKIE_SECURE "#" "# Family sign-in: 1 when Setter is served over HTTPS"
+add_env_key SESSION_COOKIE_DOMAIN "#" "# Family sign-in: cookie domain, only to share sign-in across host names, e.g. .venue.lan"
+if [ -f "$APP_DIR/instance/signin.env" ]; then
+  rm -f "$APP_DIR/instance/signin.env"
+  echo "Moved the settings from instance/signin.env into .env"
+fi
+
+# .env may hold API_KEY / PANEL_PASSWORD / DATABASE_URL; settings.json is written by the service
+chown "$APP_USER" "$APP_DIR/.env"
 chmod 600 "$APP_DIR/.env"
 sudo -u "$APP_USER" mkdir -p "$APP_DIR/instance"
 chmod 700 "$APP_DIR/instance"
@@ -106,7 +137,8 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=$APP_DIR/instance
+# instance/ for settings.json; .env so start-up can add new keys after a git pull
+ReadWritePaths=$APP_DIR/instance $APP_DIR/.env
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectKernelLogs=true

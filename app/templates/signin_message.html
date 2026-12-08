@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Setter</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="signin-page">
+  <main class="signin">
+    <div class="signin-card">
+      <div class="brand">Setter</div>
+      <div class="signin-error" role="alert">{{ message }}</div>
+      <div class="signin-actions">
+        {% if status == 403 %}<a class="btn" href="{{ url_for('main.index') }}">Switcher</a>{% endif %}
+        <form method="post" action="{{ url_for('signin.logout') }}"><button type="submit" class="btn">Sign out</button></form>
+      </div>
+    </div>
+  </main>
+  <footer class="foot">Setter {{ version }}</footer>
+</body>
+</html>

@@ -7,7 +7,7 @@ plain-text UDP strings from Q-SYS, Crestron, AMX, Companion or a shell
 script into ATEM commands. Pure Python — no Blackmagic SDK, no third-party
 protocol library.
 
-Current version: **0.1.0**
+Current version: **0.2.0**
 
 ---
 
@@ -24,6 +24,7 @@ Current version: **0.1.0**
 | **Test tools** | A control-string box on the dashboard (same parser as UDP), a raw ATEM command sender, a switcher simulator, and a UDP send script |
 | **Live state** | Dashboard polls the switcher state every second — tallies, transition progress, FTB, DSK state |
 | **Reconnects** | Drops and reconnects automatically; handles the ATEM's ack / retransmit scheme |
+| **Family sign-in** | The same username and password as 321Theater, Leash, QSYSRadio, Spot and the other apps, with shared sessions: sign in once on the host, sign out everywhere — see [Sign-in](#sign-in) |
 | **Access control** | UDP sender allowlist, HTTP address allowlist, panel password, API key, cross-site request blocking, sandboxed systemd service — see [Security](#security) |
 | **Syslog audit log** | Every command, connection event and incoming control string, with who sent it — to local syslog and to a remote syslog server (UDP or TCP) |
 | **Responsive UI** | Usable from a phone at the back of the room; 60 px tap targets |
@@ -38,6 +39,7 @@ Setter/
 │   ├── __init__.py              # App factory — settings, audit log, starts switcher + UDP threads
 │   ├── __version__.py
 │   ├── security.py              # HTTP allowlist, panel password, cross-site blocking, headers
+│   ├── family_auth.py           # Family sign-in: shared users / sessions in PostgreSQL
 │   ├── routes/
 │   │   ├── main.py              # HTML pages (/ and /settings)
 │   │   ├── api.py               # Internal REST API (/api/) used by the dashboard
@@ -66,6 +68,7 @@ Setter/
 │   ├── test_parser.py
 │   ├── test_security.py         # Allowlists, auth, CSRF blocking, headers, log sanitising
 │   ├── test_syslog.py           # Remote syslog delivery over UDP and TCP, unreachable server
+│   ├── test_signin.py           # Family sign-in (needs SETTER_TEST_DATABASE_URL for the DB tests)
 │   └── test_end_to_end.py       # Simulator -> Setter -> UDP/HTTP, checks state follows
 ├── config.py                    # Dev / Production config classes
 ├── run.py                       # Dev entry point
@@ -170,7 +173,7 @@ The script:
 2. creates `.env` from `.env.example` if there is none, with
    `FLASK_ENV=production` and a random `SECRET_KEY` already filled in;
 3. writes `/etc/systemd/system/setter.service` with that user and path
-   (sandboxed: no privileges, read-only filesystem except `instance/`,
+   (sandboxed: no privileges, read-only filesystem except `instance/` and `.env`,
    restart forever), then enables the service and (re)starts it.
 
 It prints the URL when it finishes, and a reminder if `.env` sets none of
@@ -209,10 +212,21 @@ journalctl -t setter -f            # audit log (commands, connections, UDP strin
 ```
 cd ~/Setter
 git pull
-sudo bash install.sh               # re-installs requirements and restarts the service
+sudo systemctl restart setter
 ```
 
-Settings in `instance/settings.json` and your `.env` are kept.
+That is all an update needs. On start-up Setter adds any new settings to
+`.env` itself (append only, with a comment for each; existing values are
+never changed) and installs a missing Python package into
+`instance/pydeps` in the background. Settings in `instance/settings.json`
+and your `.env` are kept.
+
+Units installed before 0.2.0 make `.env` read-only to the service, so on
+those the new keys land in `instance/signin.env` instead, which Setter also
+reads (a non-empty value in `.env` wins). Running `sudo bash install.sh`
+once moves them into `.env`, installs the pinned requirements into `venv/`,
+and lets the service add keys to `.env` from then on. Re-running it is
+always safe.
 
 ### Gunicorn worker note
 
@@ -238,6 +252,10 @@ run the service in debug mode.
 | `PANEL_PASSWORD` | *(unset)* | HTTP Basic auth password for the web panel and `/api/`; unset = no login |
 | `PANEL_USER` | `setter` | Username for the above |
 | `ALLOWED_NETWORKS` | *(unset)* | Comma-separated IPs / CIDRs allowed to make any HTTP request; unset = any |
+| `AUTH_DB_SCHEMA` | `shared` (added on start-up) | Family sign-in: PostgreSQL schema holding the shared `users` and `app_sessions` tables |
+| `DATABASE_URL` | *(empty, added on start-up)* | Family sign-in: `postgresql://user:password@host:5432/dbname`. Sign-in is on when this and `AUTH_DB_SCHEMA` are set |
+| `SESSION_COOKIE_SECURE` | *(unset)* | `1` when Setter is served over HTTPS |
+| `SESSION_COOKIE_DOMAIN` | *(unset)* | Cookie domain, only to share sign-in across host names (e.g. `.venue.lan`) |
 | `SETTINGS_FILE` | `instance/settings.json` | Where the Settings page stores its values |
 | `LOG_LEVEL` | `INFO` | Application log level |
 | `HOST` / `PORT` | `0.0.0.0` / `5110` | Bind address for `run.py` (dev only; the service takes them from `install.sh`) |
@@ -368,6 +386,22 @@ entry. Entries go to:
 | WARNING | Command rejected (bad string), command dropped (not connected), command not acknowledged, connection lost |
 | ERROR | UDP listener could not bind |
 
+Family sign-in entries carry `via=signin`:
+
+| Message | Level | Fields |
+|---|---|---|
+| `Family sign-in is ON` | INFO | `schema`, `db_host`, `driver` |
+| `Sign-in` | INFO | `user`, `ip`, `admin`, `readonly` |
+| `Sign-out` | INFO | `user`, `ip` |
+| `Sign-in failed` | WARNING | `user`, `ip` (never the password) |
+| `Sign-in refused` | WARNING | `user`, `ip`, `reason` (`no access` / `must change password`) |
+| `Sign-in rate-limited` | WARNING | `ip` (more than 15 attempts a minute) |
+| `Access refused` | WARNING | `user`, `ip`, `reason` (`no access`, `read-only`, `admin only`, `cross-site sign-in`, `cross-site sign-out`), `method`, `path` |
+| `Sign-in unavailable` | ERROR | `reason` (`database`, `shared_tables`, `config`), `detail` with the missing GRANT; at most once a minute |
+| `Settings added to .env` | INFO | `keys`, `file` |
+| `Settings added to instance/signin.env (.env is read-only to the service)` | WARNING | `keys`, `file` |
+| `PostgreSQL driver missing: installing it` / `PostgreSQL driver installed` / `PostgreSQL driver install failed` | WARNING / INFO / ERROR | `package`, `error`, `fix` |
+
 The remote target also receives anything the application itself logs at
 WARNING or ERROR — a crashed thread, an unhandled exception in a request —
 prefixed with the logger name, so the syslog server is the one place to
@@ -396,6 +430,46 @@ carry the same entries.
 
 ---
 
+## Sign-in
+
+Setter uses the family's shared sign-in: the same accounts as 321Theater,
+Leash, QSYSRadio, Spot, WeatherSniffer, Bark Extractor, Pawblic Address and
+The Kennel. Accounts live in `<AUTH_DB_SCHEMA>.users` (read only; 321Theater
+manages them) and sessions in `<AUTH_DB_SCHEMA>.app_sessions`, so:
+
+- signing in to any of those apps on the same host signs you in to Setter
+  (browsers send a host's cookies to every port), and the other way round;
+- signing out of any of them signs you out of all of them.
+
+Apps reached at different IP addresses don't share a cookie. Give them one
+DNS domain and set `SESSION_COOKIE_DOMAIN` (e.g. `.venue.lan`) in each.
+
+Turn it on by filling in `DATABASE_URL` in `.env` (`AUTH_DB_SCHEMA=shared`
+is added for you) and `sudo systemctl restart setter`. Setter's database
+role needs `USAGE` on the schema, `SELECT` on `users`, and
+`SELECT, INSERT, UPDATE, DELETE` on `app_sessions`. Setter never creates or
+changes anything in that schema; if something is missing, sign-in answers
+503 and the audit log names the exact `GRANT`.
+
+| Who | Can |
+|---|---|
+| `is_app_user`, `is_app_admin` or role `admin` | Sign in and watch the panel |
+| ... and not `is_readonly` | Send commands, connect / disconnect |
+| `is_app_admin` or role `admin` | Settings, RAW commands, the syslog test |
+
+An account with a pending password change is refused until it's changed in
+321Theater. Setter re-reads each user every 5 minutes, so revoking access
+takes effect without a sign-out; a session made by another app is never
+trusted for Setter's own permissions. Without access you see a "no access"
+page and stay signed in to the other apps.
+
+When sign-in is on it replaces `PANEL_PASSWORD`. `/healthz` and the
+key-protected `/api/v1/` stay as they are, so control systems are
+unaffected. If the database can't be reached, the panel answers 503 rather
+than opening up; UDP control keeps working throughout.
+
+---
+
 ## Security
 
 Setter can put a show to black with one datagram, so treat the box like
@@ -409,8 +483,9 @@ that, and each layer is independent.
    Crestron processor / Companion machine. Anything else is dropped silently.
 2. **`.env` → `ALLOWED_NETWORKS`**: the control VLAN and the operator laptops.
    Any other address gets a 403 on every HTTP request, including `/healthz`.
-3. **`.env` → `PANEL_PASSWORD`**: a login on the web panel and its `/api/`.
-   Browsers remember it; control systems never touch these endpoints.
+3. **`.env` → `DATABASE_URL`** for the family sign-in (see [Sign-in](#sign-in)),
+   or `PANEL_PASSWORD` for a single shared login on the web panel and its
+   `/api/`. Control systems never touch these endpoints.
 4. **`.env` → `API_KEY`** if anything uses `/api/v1/` over HTTP, sent as
    `X-API-Key: <key>` or `?api_key=<key>`.
 5. Leave **RAW over UDP / HTTP** off unless a cue needs it.
@@ -459,8 +534,8 @@ journalctl -t setter -b | grep startup   # should print nothing once all are set
 - No HTTPS. Setter is meant for a LAN; if it must be reached across one,
   put it behind a reverse proxy with TLS and keep `ALLOWED_NETWORKS` to the
   proxy's address.
-- No per-user accounts or audit of *who* logged in; the audit log records
-  the sender's IP for every action, which on a show network is enough.
+- Per-user accounts only with the family sign-in on (see [Sign-in](#sign-in));
+  without it the audit log records the sender's IP for every action.
 - UDP cannot be authenticated. The allowlist is by source address, so the
   control VLAN has to be one you trust.
 

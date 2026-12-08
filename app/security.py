@@ -24,6 +24,8 @@ import logging
 
 from flask import Response, current_app, jsonify, request
 
+from . import family_auth
+
 log = logging.getLogger("setter.security")
 
 SECURITY_HEADERS = {
@@ -107,8 +109,13 @@ def init_app(app):
         if request.path in UNAUTHENTICATED:
             return None
 
-        # 3. Basic auth for the panel and the internal API (the external API has API_KEY)
-        if panel_password and not request.path.startswith("/api/v1/"):
+        # 3. Family sign-in, or else Basic auth, for the panel and the internal API
+        #    (the external API has API_KEY)
+        if family_auth.enabled():
+            refused = family_auth.check()
+            if refused is not None:
+                return refused
+        elif panel_password and not request.path.startswith("/api/v1/"):
             auth = request.authorization
             if (auth is None or auth.type != "basic"
                     or not constant_time_equal(auth.username, panel_user)
@@ -156,7 +163,7 @@ def init_app(app):
     warnings = []
     if not networks:
         warnings.append("ALLOWED_NETWORKS is not set: any address that can reach this port can use the panel")
-    if not panel_password:
+    if not panel_password and not family_auth.enabled():
         warnings.append("PANEL_PASSWORD is not set: the web panel and /api/ need no login")
     if not cfg.get("API_KEY"):
         warnings.append("API_KEY is not set: /api/v1/ accepts commands from anyone who can reach it")
